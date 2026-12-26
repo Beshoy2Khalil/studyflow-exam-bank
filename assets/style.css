@@ -243,7 +243,7 @@ h1 {
 }
 
 /* --------------------------------------------------------------------------
-   Dashboard Metrics & Cards
+   Dashboard Metrics, Coverage, Weak Topics & Quality Control
    -------------------------------------------------------------------------- */
 
 .metrics {
@@ -356,6 +356,79 @@ h1 {
   color: var(--red);
 }
 
+.coverage-card {
+  margin-top: 18px;
+}
+
+.coverage-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.2fr) 3fr;
+  gap: 16px;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.coverage-row:last-child {
+  border-bottom: 0;
+}
+
+.coverage-row small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+.weak-card {
+  margin-top: 18px;
+}
+
+.weak-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.weak-row:last-child {
+  border-bottom: 0;
+}
+
+.weak-row small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.quality-card {
+  margin-top: 18px;
+}
+
+.quality-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+}
+
+.quality-grid span {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #111621;
+  padding: 11px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.quality-grid b {
+  display: block;
+  color: var(--text);
+  font-size: 17px;
+  margin-bottom: 3px;
+}
+
 /* --------------------------------------------------------------------------
    Subjects Grid & Question Bank
    -------------------------------------------------------------------------- */
@@ -443,6 +516,10 @@ h1 {
   color: var(--muted);
   font-size: 11px;
   margin-bottom: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 
 .question-text {
@@ -479,8 +556,131 @@ h1 {
   line-height: 1.45;
 }
 
+.favorite-button {
+  margin-left: auto;
+}
+
+.favorite-button.is-favorite {
+  border-color: var(--orange);
+  color: #f1d48a;
+}
+
 /* --------------------------------------------------------------------------
-   Practice Engine & Highlights
+   Semantic Analysis, Related Questions & Answer Trust Boundary
+   -------------------------------------------------------------------------- */
+
+.analysis-panel {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.analysis-panel summary {
+  cursor: pointer;
+  color: var(--cyan);
+  font-size: 12px;
+}
+
+.analysis-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.analysis-grid span {
+  background: #111621;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.analysis-grid b {
+  display: block;
+  color: var(--text);
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+
+.analysis-objective {
+  margin-top: 10px !important;
+}
+
+.analysis-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.related-list {
+  margin-top: 10px;
+}
+
+.related-item {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+  font-size: 12px;
+}
+
+.related-item b {
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.answer-unverified {
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 181, 93, 0.35);
+  border-radius: 8px;
+  background: rgba(255, 181, 93, 0.08);
+  color: #ffd59d;
+}
+
+.review-status {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.review-status.verified {
+  color: var(--green);
+  background: rgba(82, 209, 140, 0.12);
+}
+
+.review-status.needs_review {
+  color: var(--orange);
+  background: rgba(255, 181, 93, 0.12);
+}
+
+.review-status.unverified {
+  color: var(--red);
+  background: rgba(255, 113, 131, 0.12);
+}
+
+.needs-review-question {
+  border-color: rgba(255, 181, 93, 0.72) !important;
+  background: linear-gradient(150deg, rgba(82, 57, 28, 0.48), #151a26) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 181, 93, 0.16), 0 0 18px rgba(255, 181, 93, 0.08);
+}
+
+.needs-review-question .question-meta {
+  color: #ffd59d;
+}
+
+.needs-review-question .review-status {
+  margin-left: 6px;
+}
+
+/* --------------------------------------------------------------------------
+   Practice Engine & Three-Level Keyword Highlights
    -------------------------------------------------------------------------- */
 
 .choice {
@@ -583,18 +783,18 @@ h1 {
   box-shadow: inset 0 0 0 1px rgba(246, 193, 75, 0.12);
 }
 
-.answer-highlight {
-  background: rgba(82, 209, 140, 0.30);
-  color: inherit;
-  border-radius: 4px;
-  padding: 0.08em 0.25em;
-  box-shadow: inset 0 0 0 1px rgba(82, 209, 140, 0.16);
+.keyword-highlight.primary {
+  background: rgba(255, 113, 131, 0.30);
+  box-shadow: inset 0 0 0 1px rgba(255, 113, 131, 0.16);
 }
 
-.correct-option {
-  background: rgba(82, 209, 140, 0.12);
-  border-radius: 6px;
-  padding: 0.25em 0.45em;
+.keyword-highlight.secondary {
+  background: rgba(246, 193, 75, 0.30);
+}
+
+.keyword-highlight.contextual {
+  background: rgba(56, 214, 201, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(56, 214, 201, 0.13);
 }
 
 .key-terms {
@@ -613,6 +813,18 @@ h1 {
   color: #f1d48a;
   border-radius: 99px;
   padding: 2px 7px;
+}
+
+.key-term.primary {
+  border-color: rgba(255, 113, 131, 0.34);
+  background: rgba(255, 113, 131, 0.12);
+  color: #ffc1ca;
+}
+
+.key-term.contextual {
+  border-color: rgba(56, 214, 201, 0.30);
+  background: rgba(56, 214, 201, 0.10);
+  color: #a9ece7;
 }
 
 .session-list {
@@ -663,6 +875,12 @@ h1 {
   background: #42202d;
   color: #ffd4d9;
   border: 1px solid #9d4960;
+}
+
+.choice-feedback.neutral {
+  background: #29263a;
+  color: #f1d48a;
+  border: 1px solid #655b86;
 }
 
 .practice-summary {
@@ -874,6 +1092,15 @@ h1 {
     order: 3;
   }
 
+  .coverage-row {
+    grid-template-columns: 1fr;
+  }
+
+  .analysis-grid,
+  .quality-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
   .filters select,
   .filters input,
   .filters button {
@@ -884,6 +1111,15 @@ h1 {
     padding: 16px;
   }
 
+  .session-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .session-actions {
+    justify-content: flex-start;
+  }
+
   .toast {
     bottom: 84px;
     right: 16px;
@@ -891,7 +1127,7 @@ h1 {
 
   .bottom-nav {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(7, 1fr);
     position: fixed;
     left: 0;
     right: 0;
@@ -908,15 +1144,15 @@ h1 {
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: 3px;
-    padding: 4px 2px;
+    gap: 2px;
+    padding: 4px 1px;
     margin: 0;
-    font-size: 10px;
+    font-size: 9.5px;
     border-radius: 8px;
     text-align: center;
   }
 
   .bottom-nav .nav-icon {
-    font-size: 16px;
+    font-size: 15px;
   }
 }

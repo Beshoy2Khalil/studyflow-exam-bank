@@ -20,7 +20,8 @@ const engine = window.StudyFlowEngine;
 const PAGE_TITLES = {
   dashboard: ['Keep your study moving.', 'YOUR PREPARATION'],
   subjects: ['Your five active subjects', 'MATERIALS & COVERAGE'],
-  questions: ['Question banks', 'FILTER, REVIEW, PRACTICE'],
+  questions: ['Question banks', 'SEARCH, REVIEW, ANALYSIS'],
+  favorites: ['Saved questions', 'FAVORITES'],
   practice: ['Practice with purpose', 'PRACTICE ENGINE'],
   revision: ['Turn mistakes into progress', 'SPACED REVISION'],
   planner: ['A plan that adapts', '21-DAY STUDY PLANNER'],
@@ -45,7 +46,7 @@ let questionPage = 1;
 let toastTimer = null;
 
 /* --------------------------------------------------------------------------
-   Helpers: Escaping, Highlighting, Toast & Navigation
+   Helpers: Escaping, Three-Level Highlighting, Toast & Navigation
    -------------------------------------------------------------------------- */
 
 /** Escape HTML special characters before injecting strings into templates. */
@@ -68,39 +69,49 @@ function toast(message) {
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3400);
 }
 
-/** Highlight clue key terms inside plain text without altering HTML safety. */
+/** Normalize highlight phrases into `{ phrase, level }` entries sorted longest-first. */
+function highlightEntries(terms = []) {
+  return (terms || [])
+    .map(term => (typeof term === 'string' ? { phrase: term, level: 'secondary' } : term))
+    .filter(term => term && term.phrase)
+    .sort((a, b) => b.phrase.length - a.phrase.length);
+}
+
+/** Highlight clue key terms inside prompt text with primary/secondary/contextual styling. */
 function highlightedText(value, terms = []) {
   const safe = esc(value);
-  const usefulTerms = [...new Set((terms || []).filter(Boolean))].sort(
-    (a, b) => b.length - a.length
-  );
-  if (!usefulTerms.length) return safe;
+  const entries = highlightEntries(terms);
+  if (!entries.length) return safe;
 
-  const pattern = usefulTerms
-    .map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'))
-    .join('|');
-  return safe.replace(
-    new RegExp(pattern, 'gi'),
-    match => `<mark class="keyword-highlight">${match}</mark>`
-  );
+  const toPattern = phrase =>
+    phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const pattern = entries.map(entry => toPattern(entry.phrase)).join('|');
+
+  return safe.replace(new RegExp(pattern, 'gi'), match => {
+    const entry = entries.find(item => new RegExp(toPattern(item.phrase), 'i').test(match));
+    const level = entry?.level || 'secondary';
+    return `<mark class="keyword-highlight ${level}">${match}</mark>`;
+  });
 }
 
 function keyTermsHTML(question) {
-  const terms = question.key_terms || [];
+  const terms = question.highlights?.length ? question.highlights : question.key_terms || [];
   if (!terms.length) return '';
 
-  const badges = terms.map(term => `<span class="key-term">${esc(term)}</span>`).join('');
+  const badges = terms
+    .map(term => {
+      const level = typeof term === 'string' ? 'secondary' : term.level || 'secondary';
+      const label = typeof term === 'string' ? term : term.phrase;
+      return `<span class="key-term ${level}">${esc(label)}</span>`;
+    })
+    .join('');
+
   return `
     <div class="key-terms">
       <span>Key clue:</span>
       ${badges}
     </div>
   `;
-}
-
-function answerHighlight(value, terms = []) {
-  const fallback = 'No answer key was detected — manual review required.';
-  return `<mark class="answer-highlight">${highlightedText(value || fallback, terms)}</mark>`;
 }
 
 /** Switch active page and synchronize desktop + mobile navigation bars. */
@@ -134,8 +145,10 @@ function taskHTML(task) {
 }
 
 async function renderDashboard() {
-  const data = await engine.dashboard();
+  const [data, quality] = await Promise.all([engine.dashboard(), engine.quality()]);
   const totals = data.totals;
+  const coverage = data.coverage || [];
+  const weakTopics = data.weak_topics || [];
   const reviseCount = totals.incorrect + totals.uncertain;
 
   const subjectsHtml = data.subjects
@@ -158,6 +171,64 @@ async function renderDashboard() {
   const todayTasksHtml = data.today_tasks.length
     ? data.today_tasks.map(taskHTML).join('')
     : '<div class="empty">No plan yet. Open Study Planner to create a realistic plan from your question counts.</div>';
+
+  const coverageRowsHtml = coverage
+    .map(item => {
+      const pct = item.questions ? Math.round((100 * item.analyzed) / item.questions) : 0;
+      return `
+        <div class="coverage-row">
+          <div>
+            <b>${esc(item.name)}</b>
+            <small>${item.topics || 0} topics · ${item.analyzed || 0}/${item.questions || 0} analyzed · ${item.review_queue || 0} need review</small>
+          </div>
+          <div class="bar"><span style="width:${pct}%"></span></div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const coverageHTML = `
+    <section class="card coverage-card">
+      <h2>Curriculum analysis coverage</h2>
+      <p>All five subjects use the same analysis pipeline: topics, keywords, difficulty, cognitive skill, and review confidence.</p>
+      ${coverageRowsHtml}
+    </section>
+  `;
+
+  const weakHTML = weakTopics.length
+    ? `
+      <section class="card weak-card">
+        <h2>Weak topics to revise</h2>
+        ${weakTopics
+          .map(
+            item => `
+              <div class="weak-row">
+                <div>
+                  <b>${esc(item.name)}</b>
+                  <small>${esc(item.topic)}</small>
+                </div>
+                <span class="danger-text">${item.total} flagged</span>
+              </div>
+            `
+          )
+          .join('')}
+      </section>
+    `
+    : '';
+
+  const qualityHTML = `
+    <section class="card quality-card">
+      <h2>Question quality control</h2>
+      <div class="quality-grid">
+        <span><b>${quality.analyzed_questions}/${quality.total_questions}</b> analyzed</span>
+        <span><b>${quality.missing_answers}</b> missing answers</span>
+        <span><b>${quality.unverified_questions || 0}</b> unverified answers</span>
+        <span><b>${quality.needs_review_questions || 0}</b> needs review</span>
+        <span><b>${quality.verified_questions || 0}</b> verified answers</span>
+        <span><b>${quality.similarity_links ?? quality.near_duplicate_links}</b> classified relations</span>
+      </div>
+    </section>
+  `;
 
   app.innerHTML = `
     <div class="metrics">
@@ -201,6 +272,10 @@ async function renderDashboard() {
         </div>
       </section>
     </div>
+
+    ${coverageHTML}
+    ${weakHTML}
+    ${qualityHTML}
   `;
 }
 
@@ -230,7 +305,7 @@ async function renderSubjects() {
 }
 
 /* --------------------------------------------------------------------------
-   Question Banks Browser View
+   Question Banks Browser, Analysis Panel, Favorites & Related Questions
    -------------------------------------------------------------------------- */
 
 function filtersHTML() {
@@ -243,9 +318,39 @@ function filtersHTML() {
 
   return `
     <div class="filters">
+      <input id="filter-query" placeholder="Search question, answer, or keyword">
+      <input id="filter-topic" placeholder="Topic or subtopic">
       <select id="filter-subject">
         <option value="">All subjects</option>
         ${subjectOptions}
+      </select>
+      <select id="filter-difficulty">
+        <option value="">Any difficulty</option>
+        <option value="easy">Easy</option>
+        <option value="medium">Medium</option>
+        <option value="hard">Hard</option>
+      </select>
+      <select id="filter-type">
+        <option value="">Any type</option>
+        <option value="multiple_choice">MCQ</option>
+        <option value="true_false">True / False</option>
+        <option value="short_answer">Short answer</option>
+        <option value="fill_in_the_blank">Fill in the blank</option>
+        <option value="scenarios">Scenario</option>
+        <option value="problem_solving">Problem solving</option>
+      </select>
+      <select id="filter-skill">
+        <option value="">Any cognitive skill</option>
+        <option>Understanding</option>
+        <option>Application</option>
+        <option>Analysis</option>
+        <option>Problem Solving</option>
+      </select>
+      <select id="filter-review">
+        <option value="">Any review status</option>
+        <option value="verified">Verified</option>
+        <option value="needs_review">Needs review</option>
+        <option value="manual_review">Manual review</option>
       </select>
       <select id="filter-category">
         <option value="">All question sources</option>
@@ -263,34 +368,86 @@ function filtersHTML() {
   `;
 }
 
-function questionHTML(question) {
-  const choicesHtml = (question.choices || [])
-    .map(choice => {
-      const isCorrect = String(choice) === String(question.correct_answer || '');
-      const text = isCorrect
-        ? answerHighlight(choice, question.key_terms)
-        : highlightedText(choice, question.key_terms);
-      return `
-        <li dir="auto" class="${isCorrect ? 'correct-option' : ''}">
-          ${isCorrect ? '✓ ' : ''}${text}
-        </li>
-      `;
-    })
+function analysisHTML(question) {
+  const analysis = question.analysis || {};
+  const confidence = analysis.confidence_score == null
+    ? '—'
+    : `${Math.round(Number(analysis.confidence_score) * 100)}%`;
+  const status = question.answer_status || 'unverified';
+  const statusLabel = status === 'verified'
+    ? 'Verified'
+    : status === 'needs_review'
+      ? 'Needs Review'
+      : 'Unverified';
+  const keywords = (question.keywords || analysis.keywords || [])
+    .map(term => `<span class="key-term">${esc(term)}</span>`)
     .join('');
 
   return `
-    <article class="question-item">
-      <div class="question-meta">${esc(question.subject_name || '')}</div>
-      <div class="question-text" dir="auto">${highlightedText(question.question_text, question.key_terms)}</div>
+    <details class="analysis-panel">
+      <summary>Question analysis</summary>
+      <div class="analysis-grid">
+        <span><b>Topic</b>${esc(analysis.topic || question.topic || 'General')}</span>
+        <span><b>Subtopic</b>${esc(analysis.subtopic || 'Core concepts')}</span>
+        <span><b>Skill</b>${esc(analysis.cognitive_skill || 'Understanding')}</span>
+        <span><b>Difficulty</b>${esc(analysis.difficulty || question.difficulty || 'medium')}</span>
+        <span><b>Confidence</b>${confidence}</span>
+        <span><b>Answer status</b><span class="review-status ${status}">${statusLabel}</span></span>
+      </div>
+      <p class="analysis-objective"><b>Learning objective:</b> ${esc(analysis.learning_objective || '')}</p>
+      <div class="key-terms">
+        <span>Keywords:</span>
+        ${keywords || '<span class="muted">No keywords</span>'}
+      </div>
+      <div class="analysis-actions">
+        <button class="small" onclick="setQuestionReview(${question.id}, 'verified')">Mark verified</button>
+        <button class="small" onclick="setQuestionReview(${question.id}, 'needs_review')">Needs review</button>
+        <button class="small" onclick="setQuestionReview(${question.id}, 'unverified')">Unverified</button>
+        <button class="small" onclick="toggleRelated(${question.id})">Show related questions</button>
+      </div>
+      <div id="related-${question.id}" class="related-list"></div>
+    </details>
+  `;
+}
+
+function questionHTML(question) {
+  const terms = question.highlights?.length ? question.highlights : question.key_terms;
+  const verified = question.answer_verified === true;
+  const status = question.answer_status || 'unverified';
+  const statusLabel = verified
+    ? ''
+    : `<span class="review-status ${status}">${status === 'needs_review' ? 'Needs Review' : 'Unverified'}</span>`;
+
+  // Choices and answers are never keyword-highlighted to avoid giving away cues.
+  const choicesHtml = (question.choices || [])
+    .map(choice => `<li dir="auto">${esc(choice)}</li>`)
+    .join('');
+
+  const answerBox = verified
+    ? `<b>Answer:</b> ${esc(question.correct_answer || '')}<br><br>${esc(question.explanation || '')}`
+    : '<div class="answer-unverified">Answer hidden — this question requires manual review before its key can be shown.</div>';
+
+  return `
+    <article class="question-item ${verified ? '' : 'needs-review-question'}">
+      <div class="question-meta">
+        <span class="pill">${esc(question.subject_name || '')}</span>
+        <span class="pill">${esc(question.difficulty || 'medium')}</span>
+        <span class="pill">${esc(question.question_type || '')}</span>
+        ${statusLabel}
+        <button
+          class="small favorite-button ${question.is_favorite ? 'is-favorite' : ''}"
+          onclick="toggleFavorite(${question.id})"
+        >
+          ${question.is_favorite ? '★ Saved' : '☆ Save'}
+        </button>
+      </div>
+      <div class="question-text" dir="auto">${highlightedText(question.question_text, terms)}</div>
       ${keyTermsHTML(question)}
       ${choicesHtml ? `<ol type="A">${choicesHtml}</ol>` : ''}
+      ${analysisHTML(question)}
       <details>
-        <summary>Show answer and explanation</summary>
-        <div class="answer" dir="auto">
-          <b>Answer:</b> ${answerHighlight(question.correct_answer, question.key_terms)}
-          <br><br>
-          ${esc(question.explanation || '')}
-        </div>
+        <summary>${verified ? 'Show answer and explanation' : 'Answer requires review'}</summary>
+        <div class="answer" dir="auto">${answerBox}</div>
       </details>
     </article>
   `;
@@ -314,11 +471,23 @@ async function loadQuestions(forceSubject) {
   const subject = forceSubject || document.querySelector('#filter-subject')?.value || '';
   const category = document.querySelector('#filter-category')?.value || '';
   const status = document.querySelector('#filter-status')?.value || '';
+  const queryText = document.querySelector('#filter-query')?.value || '';
+  const topic = document.querySelector('#filter-topic')?.value || '';
+  const difficulty = document.querySelector('#filter-difficulty')?.value || '';
+  const questionType = document.querySelector('#filter-type')?.value || '';
+  const skill = document.querySelector('#filter-skill')?.value || '';
+  const review = document.querySelector('#filter-review')?.value || '';
 
   const data = await engine.listQuestions({
     subject,
     source_category: category,
     status,
+    query: queryText,
+    topic,
+    difficulty,
+    question_type: questionType,
+    cognitive_skill: skill,
+    review_status: review,
     page: questionPage,
     limit: 40,
   });
@@ -350,6 +519,68 @@ function changeQuestionPage(offset) {
   questionPage = Math.max(1, questionPage + offset);
   loadQuestions();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function toggleFavorite(questionId) {
+  await engine.toggleFavorite(questionId);
+  if (currentPage === 'favorites') renderFavorites();
+  else loadQuestions();
+}
+
+async function setQuestionReview(questionId, status) {
+  const notes = prompt('Optional review note:', '') ?? '';
+  await engine.reviewQuestion(questionId, {
+    answer_status: status,
+    reviewer: 'local reviewer',
+    notes,
+  });
+  toast(status === 'verified' ? 'Answer marked verified' : `Answer status: ${status}`);
+  if (currentPage === 'questions') loadQuestions();
+  else render();
+}
+
+async function toggleRelated(questionId) {
+  const root = document.querySelector(`#related-${questionId}`);
+  if (!root) return;
+  if (root.dataset.loaded === '1') {
+    root.classList.toggle('hidden');
+    return;
+  }
+
+  const related = await engine.relatedQuestions(questionId);
+  root.dataset.loaded = '1';
+  root.innerHTML = related.length
+    ? related
+        .map(item => {
+          const terms = item.highlights?.length ? item.highlights : item.key_terms;
+          return `
+            <div class="related-item">
+              <b>${esc(item.subject_name)}</b>
+              <span dir="auto">${highlightedText(item.question_text, terms)}</span>
+            </div>
+          `;
+        })
+        .join('')
+    : '<div class="muted">No closely related questions found.</div>';
+}
+
+/* --------------------------------------------------------------------------
+   Favorites View
+   -------------------------------------------------------------------------- */
+
+async function renderFavorites() {
+  const data = await engine.favorites();
+  const listHtml = data.length
+    ? data.map(questionHTML).join('')
+    : '<div class="empty">No saved questions yet. Use ☆ Save in the question bank.</div>';
+
+  app.innerHTML = `
+    <section class="card">
+      <h2>Saved questions</h2>
+      <p>Questions you marked for focused revision.</p>
+      <div style="margin-top:18px">${listHtml}</div>
+    </section>
+  `;
 }
 
 /* --------------------------------------------------------------------------
@@ -403,8 +634,8 @@ async function renderPractice() {
     <div class="practice-shell card" dir="rtl">
       <h2>تدريب وامتحانات</h2>
       <p>
-        الجلسة تبدأ تلقائيًا بكل أسئلة المادة. الوضع الأول يجمع التدريب والامتحان:
-        الإجابة والـ highlight يظهران، والاختيار يتحول للأخضر أو الأحمر فورًا.
+        الجلسة تبدأ تلقائيًا بكل أسئلة المادة، مع وضع الأسئلة المؤكدة أولًا والأسئلة التي تحتاج مراجعة في النهاية.
+        الوضع الأول يجمع التدريب والامتحان: الإجابة والـ highlight يظهران، والاختيار يتحول للأخضر أو الأحمر فورًا.
         الوضع الثاني يعرض الأخطاء والشك فقط. الترتيب له خياران فقط: من آخر مصدر إلى أول مصدر، أو عشوائي.
       </p>
       <div class="filters" style="margin-top:18px">
@@ -507,6 +738,7 @@ function persistPracticeProgress() {
 }
 
 function selectedResult(question) {
+  if (!question.answer_verified) return null;
   if (Object.prototype.hasOwnProperty.call(practice.evaluated, question.id)) {
     return practice.evaluated[question.id];
   }
@@ -523,11 +755,18 @@ function drawPractice() {
   const selectedIndex = practice.selectedChoiceIndexes[question.id];
   const result = selectedResult(question);
   const correctAnswer = practice.correctAnswers[question.id] || question.correct_answer || '';
+  const terms = question.highlights?.length ? question.highlights : question.key_terms;
+
   const answeredTotal = Object.keys(practice.answers).filter(
     key => String(practice.answers[key] || '').trim()
   ).length;
   const progressPercent = ((practice.index + 1) / practice.questions.length) * 100;
 
+  const reviewLabel = question.answer_verified
+    ? ''
+    : `<span class="review-status ${question.answer_status || 'unverified'}">${question.answer_status === 'needs_review' ? 'Needs Review' : 'Unverified'}</span>`;
+
+  // Choices are rendered with plain escaping (no highlight spans on choices).
   const choicesHtml = (question.choices || [])
     .map((choice, index) => {
       const isSelected = selectedIndex === index;
@@ -543,7 +782,7 @@ function drawPractice() {
           data-choice-index="${index}"
           data-answer="${esc(choice)}"
         >
-          ${highlightedText(choice, question.key_terms)}
+          ${esc(choice)}
         </button>
       `;
     })
@@ -552,8 +791,10 @@ function drawPractice() {
   const feedbackHtml = result === true
     ? '<div class="choice-feedback good" dir="rtl">إجابة صحيحة</div>'
     : result === false
-      ? '<div class="choice-feedback bad" dir="rtl">إجابة غير صحيحة — راجع الإجابة المظللة بالأخضر.</div>'
-      : '';
+      ? '<div class="choice-feedback bad" dir="rtl">إجابة غير صحيحة — راجع الاختيار الأخضر.</div>'
+      : !question.answer_verified
+        ? '<div class="choice-feedback neutral" dir="rtl">الإجابة غير مؤكدة؛ أتمم المراجعة اليدوية أولًا.</div>'
+        : '';
 
   const summaryHtml = practice.lastEvaluation
     ? `<div class="practice-summary" dir="rtl">التقييم حتى الآن: ${practice.lastEvaluation.score} صحيحة من ${practice.lastEvaluation.answered} مجاب عنها.</div>`
@@ -590,9 +831,9 @@ function drawPractice() {
       </div>
       <div class="bar"><span style="width:${progressPercent}%"></span></div>
 
-      <article class="card question-card">
-        <div class="question-meta">${esc(question.subject_name || '')}</div>
-        <h2 dir="auto">${highlightedText(question.question_text, question.key_terms)}</h2>
+      <article class="card question-card ${question.answer_verified ? '' : 'needs-review-question'}">
+        <div class="question-meta">${esc(question.subject_name || '')}${reviewLabel}</div>
+        <h2 dir="auto">${highlightedText(question.question_text, terms)}</h2>
         ${keyTermsHTML(question)}
         ${answerBoxHtml}
         ${feedbackHtml}
@@ -724,27 +965,28 @@ async function renderRevision() {
   const data = await engine.revision();
   const itemsHtml = data.length
     ? data
-        .map(
-          question => `
-            <article class="question-item">
+        .map(question => {
+          const terms = question.highlights?.length ? question.highlights : question.key_terms;
+          const answer = question.answer_verified
+            ? `<b>${esc(question.correct_answer || '')}</b><br><br>${esc(question.explanation || '')}`
+            : '<div class="answer-unverified">Answer hidden — complete manual review before relying on this key.</div>';
+
+          return `
+            <article class="question-item ${question.answer_verified ? '' : 'needs-review-question'}">
               <div class="question-meta">
                 Due ${esc(question.due_date)} · ${esc(question.reason)} · ${esc(question.subject_name)}
               </div>
               <div class="question-text" dir="auto">
-                ${highlightedText(question.question_text, question.key_terms)}
+                ${highlightedText(question.question_text, terms)}
               </div>
               ${keyTermsHTML(question)}
               <details>
-                <summary>Review answer</summary>
-                <div class="answer" dir="auto">
-                  <b>${answerHighlight(question.correct_answer || 'Manual review', question.key_terms)}</b>
-                  <br><br>
-                  ${esc(question.explanation || '')}
-                </div>
+                <summary>${question.answer_verified ? 'Review answer' : 'Answer requires review'}</summary>
+                <div class="answer" dir="auto">${answer}</div>
               </details>
             </article>
-          `
-        )
+          `;
+        })
         .join('')
     : '<div class="empty">Your revision queue is clear.</div>';
 
@@ -839,6 +1081,7 @@ async function render() {
     if (currentPage === 'dashboard') return await renderDashboard();
     if (currentPage === 'subjects') return await renderSubjects();
     if (currentPage === 'questions') return await renderQuestions();
+    if (currentPage === 'favorites') return await renderFavorites();
     if (currentPage === 'practice') return await renderPractice();
     if (currentPage === 'revision') return await renderRevision();
     if (currentPage === 'planner') return await renderPlanner();
@@ -923,8 +1166,8 @@ document.querySelector('#backup').addEventListener('click', () => {
     <div class="modal-box">
       <h2>Backup &amp; Restore progress</h2>
       <p class="muted">
-        All attempts, saved sessions, revision schedule, and planner tasks are stored locally
-        in your browser. Export a JSON backup file or restore one from another device.
+        All attempts, saved sessions, revision schedule, favorites, reviews, and planner tasks
+        are stored locally in your browser. Export a JSON backup file or restore one from another device.
       </p>
       <input type="file" id="restore-file" accept=".json,application/json" style="margin-top:12px">
       <div class="modal-actions">

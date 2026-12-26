@@ -1,5 +1,8 @@
-/* StudyFlow client-side offline engine for GitHub Pages.
- * Ports all algorithms from app/server.py 1:1 with IndexedDB persistence.
+/**
+ * StudyFlow Client-Side Offline Engine
+ * Ports server.py query, semantic analysis, trust boundary, exam, revision,
+ * quality control, favorites, and planner algorithms 1:1 using IndexedDB.
+ * Author: Beshoy Khalil Hanna (@beshoy2khalil)
  */
 (function (global) {
   'use strict';
@@ -13,12 +16,34 @@
   function defaultUserState() {
     return {
       settings: { exam_date: null, planner_preferences: {} },
-      latestAttempts: {},      // { [questionId]: { question_id, exam_session_id, submitted_answer, is_correct, status, submitted_at } }
-      sessions: [],            // [{ id, mode, filters, question_ids, question_count, started_at, completed_at, score, answered_count }]
-      revisionSchedule: [],    // [{ id, question_id, due_date, reason, completed_at }]
-      plannerTasks: [],        // [{ id, subject_id, subject_name, subject_code, title, details, due_date, estimated_minutes, priority, completed, completed_at, auto_generated }]
+      latestAttempts: {},
+      sessions: [],
+      revisionSchedule: [],
+      plannerTasks: [],
+      favorites: {},
+      reviews: {},
       nextRevisionId: 1,
       nextPlannerId: 1,
+    };
+  }
+
+  function normalizeUserState(raw) {
+    const base = defaultUserState();
+    return {
+      settings: raw.settings && typeof raw.settings === 'object'
+        ? {
+            exam_date: raw.settings.exam_date || null,
+            planner_preferences: raw.settings.planner_preferences || {},
+          }
+        : base.settings,
+      latestAttempts: raw.latestAttempts && typeof raw.latestAttempts === 'object' ? raw.latestAttempts : {},
+      sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
+      revisionSchedule: Array.isArray(raw.revisionSchedule) ? raw.revisionSchedule : [],
+      plannerTasks: Array.isArray(raw.plannerTasks) ? raw.plannerTasks : [],
+      favorites: raw.favorites && typeof raw.favorites === 'object' ? raw.favorites : {},
+      reviews: raw.reviews && typeof raw.reviews === 'object' ? raw.reviews : {},
+      nextRevisionId: Number(raw.nextRevisionId) || 1,
+      nextPlannerId: Number(raw.nextPlannerId) || 1,
     };
   }
 
@@ -75,32 +100,19 @@
     } catch (_) {}
   }
 
-  function normalizeUserState(raw) {
-    const base = defaultUserState();
-    return {
-      settings: raw.settings && typeof raw.settings === 'object'
-        ? { exam_date: raw.settings.exam_date || null, planner_preferences: raw.settings.planner_preferences || {} }
-        : base.settings,
-      latestAttempts: raw.latestAttempts && typeof raw.latestAttempts === 'object' ? raw.latestAttempts : {},
-      sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
-      revisionSchedule: Array.isArray(raw.revisionSchedule) ? raw.revisionSchedule : [],
-      plannerTasks: Array.isArray(raw.plannerTasks) ? raw.plannerTasks : [],
-      nextRevisionId: Number(raw.nextRevisionId) || 1,
-      nextPlannerId: Number(raw.nextPlannerId) || 1,
-    };
+  function pad2(n) {
+    return String(n).padStart(2, '0');
   }
 
-  function pad2(n) { return String(n).padStart(2, '0'); }
+  function formatIsoDate(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
 
   function todayIso(offsetDays = 0) {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     if (offsetDays) d.setDate(d.getDate() + offsetDays);
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  }
-
-  function formatIsoDate(d) {
-    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    return formatIsoDate(d);
   }
 
   function nowStamp() {
@@ -168,11 +180,24 @@
     return arr;
   }
 
-  function orderSessionRecords(records, sortOrder) {
-    const copy = records.slice();
-    if (sortOrder === 'random') return shuffleInPlace(copy);
+  /**
+   * Mirrors `order_session_records` in `app/server.py`:
+   * verified questions are placed first; unverified/needs-review questions
+   * stay grouped at the end for both descending and random orderings.
+   */
+  function orderSessionRecords(records, sortOrder, getAnswerStatus) {
+    const statusOf = getAnswerStatus || (rec => rec.answer_status || 'unverified');
+    const isVerified = rec => statusOf(rec) === 'verified';
 
-    copy.sort((a, b) => {
+    if (sortOrder === 'random') {
+      const trusted = records.filter(isVerified);
+      const review = records.filter(rec => !isVerified(rec));
+      shuffleInPlace(trusted);
+      shuffleInPlace(review);
+      return trusted.concat(review);
+    }
+
+    const copy = records.slice().sort((a, b) => {
       if (a.subject_id !== b.subject_id) return a.subject_id - b.subject_id;
       const fa = sourceFamily(a.source_kind_order);
       const fb = sourceFamily(b.source_kind_order);
@@ -183,6 +208,7 @@
       return a.id - b.id;
     });
 
+    let ordered = copy;
     if (sortOrder === 'descending') {
       const groups = [];
       for (const rec of copy) {
@@ -195,15 +221,20 @@
         else groups.push([rec]);
       }
       groups.reverse();
-      return groups.flat();
+      ordered = groups.flat();
     }
-    return copy;
+
+    const trusted = ordered.filter(isVerified);
+    const review = ordered.filter(rec => !isVerified(rec));
+    return trusted.concat(review);
   }
 
   class StudyFlowEngine {
     constructor() {
       this.subjects = [];
       this.questions = [];
+      this.baseQuality = {};
+      this.coverage = [];
       this.questionById = new Map();
       this.subjectByCode = new Map();
       this.state = defaultUserState();
@@ -224,6 +255,8 @@
         }
         const userState = await userStatePromise;
         this.subjects = bank.subjects || [];
+        this.baseQuality = bank.quality || {};
+        this.coverage = bank.coverage || [];
         this.questions = bank.questions || [];
         this.questionById = new Map(this.questions.map(q => [q.id, q]));
         this.subjectByCode = new Map(this.subjects.map(s => [s.code, s]));
@@ -241,29 +274,81 @@
       return this.state.latestAttempts[String(questionId)] || null;
     }
 
+    _effectiveAnswerStatus(q) {
+      const override = this.state.reviews[String(q.id)];
+      if (override && override.answer_status) return override.answer_status;
+      return q.answer_status || 'unverified';
+    }
+
     _decorateQuestion(q) {
       const attempt = this._latestAttempt(q.id);
-      return {
+      const answerStatus = this._effectiveAnswerStatus(q);
+      const answerVerified = answerStatus === 'verified';
+
+      const decorated = {
         ...q,
+        answer_status: answerStatus,
+        answer_verified: answerVerified,
+        is_favorite: Boolean(this.state.favorites[String(q.id)]),
         current_status: attempt ? attempt.status : null,
         last_is_correct: attempt ? attempt.is_correct : null,
       };
+
+      // Match server.py trust boundary: withhold unverified answer keys and explanations.
+      if (!answerVerified) {
+        decorated.correct_answer = null;
+        decorated.explanation = null;
+      }
+      return decorated;
     }
 
     _filterQuestions(filters = {}) {
       const subject = filters.subject || '';
       const lecture = filters.lecture ? Number(filters.lecture) : null;
-      const topic = (filters.topic || '').toLowerCase();
+      const topic = (filters.topic || '').trim().toLowerCase();
       const sourceCategory = filters.source_category || '';
       const difficulty = filters.difficulty || '';
+      const questionType = filters.question_type || '';
+      const cognitiveSkill = filters.cognitive_skill || '';
+      const reviewStatus = filters.review_status || '';
+      const favoriteOnly = String(filters.favorite || '') === '1';
+      const queryText = (filters.query || '').trim().toLowerCase();
       const status = filters.status || '';
 
       return this.questions.filter(q => {
         if (subject && q.subject_code !== subject) return false;
         if (lecture && q.lecture_id !== lecture) return false;
-        if (topic && !String(q.topic || '').toLowerCase().includes(topic)) return false;
         if (sourceCategory && q.source_category !== sourceCategory) return false;
-        if (difficulty && q.difficulty !== difficulty) return false;
+        if (questionType && q.question_type !== questionType) return false;
+
+        const analysis = q.analysis || {};
+        const effDiff = analysis.difficulty || q.difficulty;
+        if (difficulty && effDiff !== difficulty) return false;
+        if (cognitiveSkill && analysis.cognitive_skill !== cognitiveSkill) return false;
+        if (reviewStatus && analysis.review_status !== reviewStatus) return false;
+        if (favoriteOnly && !this.state.favorites[String(q.id)]) return false;
+
+        if (topic) {
+          const matchesTopic =
+            String(analysis.topic || '').toLowerCase().includes(topic) ||
+            String(analysis.subtopic || '').toLowerCase().includes(topic) ||
+            String(q.topic || '').toLowerCase().includes(topic);
+          if (!matchesTopic) return false;
+        }
+
+        if (queryText) {
+          const verified = this._effectiveAnswerStatus(q) === 'verified';
+          const matchesText =
+            String(q.question_text || '').toLowerCase().includes(queryText) ||
+            (verified && String(q.correct_answer || '').toLowerCase().includes(queryText)) ||
+            (verified && String(q.explanation || '').toLowerCase().includes(queryText)) ||
+            String(q.topic || '').toLowerCase().includes(queryText) ||
+            String(analysis.topic || '').toLowerCase().includes(queryText) ||
+            String(analysis.subtopic || '').toLowerCase().includes(queryText) ||
+            (Array.isArray(q.keywords) && q.keywords.some(k => String(k).toLowerCase().includes(queryText)));
+          if (!matchesText) return false;
+        }
+
         if (status) {
           const att = this._latestAttempt(q.id);
           if (status === 'not_attempted' && att !== null) return false;
@@ -290,6 +375,8 @@
       }
 
       let attempted = 0, correct = 0, incorrect = 0, uncertain = 0;
+      const weakTopicMap = new Map();
+
       for (const q of this.questions) {
         const stat = subjectMap.get(q.subject_id);
         if (stat) stat.questions += 1;
@@ -297,13 +384,34 @@
         if (att) {
           attempted += 1;
           if (stat) stat.attempted += 1;
-          if (att.status === 'correct') correct += 1;
-          else if (att.status === 'incorrect') {
-            incorrect += 1;
-            if (stat) stat.incorrect += 1;
-          } else if (att.status === 'uncertain') {
-            uncertain += 1;
-            if (stat) stat.uncertain += 1;
+          if (att.status === 'correct') {
+            correct += 1;
+          } else if (att.status === 'incorrect' || att.status === 'uncertain') {
+            if (att.status === 'incorrect') {
+              incorrect += 1;
+              if (stat) stat.incorrect += 1;
+            } else {
+              uncertain += 1;
+              if (stat) stat.uncertain += 1;
+            }
+
+            const topicName = (q.analysis && q.analysis.topic) || q.topic || 'General concepts';
+            const wtKey = `${q.subject_id}::${topicName}`;
+            let entry = weakTopicMap.get(wtKey);
+            if (!entry) {
+              entry = {
+                code: q.subject_code,
+                name: q.subject_name,
+                topic: topicName,
+                incorrect: 0,
+                uncertain: 0,
+                total: 0,
+              };
+              weakTopicMap.set(wtKey, entry);
+            }
+            if (att.status === 'incorrect') entry.incorrect += 1;
+            else entry.uncertain += 1;
+            entry.total += 1;
           }
         }
       }
@@ -312,6 +420,10 @@
         ...s,
         completion: s.questions ? Math.round((100 * s.attempted) / s.questions) : 0,
       }));
+
+      const weakTopics = Array.from(weakTopicMap.values())
+        .sort((a, b) => (b.total - a.total) || (b.incorrect - a.incorrect))
+        .slice(0, 12);
 
       const totalQ = this.questions.length;
       const totals = {
@@ -350,6 +462,45 @@
         countdown,
         revision_due: revisionDue,
         today_tasks: todayTasks,
+        coverage: this.coverage,
+        weak_topics: weakTopics,
+      };
+    }
+
+    async quality() {
+      await this.init();
+      let verifiedCount = 0;
+      let needsReviewCount = 0;
+      let unverifiedCount = 0;
+      let trustedAttempted = 0;
+      let trustedCorrect = 0;
+
+      for (const q of this.questions) {
+        const status = this._effectiveAnswerStatus(q);
+        if (status === 'verified') {
+          verifiedCount += 1;
+          const att = this._latestAttempt(q.id);
+          if (att) {
+            trustedAttempted += 1;
+            if (att.status === 'correct') trustedCorrect += 1;
+          }
+        } else if (status === 'needs_review') {
+          needsReviewCount += 1;
+        } else {
+          unverifiedCount += 1;
+        }
+      }
+
+      return {
+        ...this.baseQuality,
+        verified_questions: verifiedCount,
+        needs_review_questions: needsReviewCount,
+        unverified_questions: unverifiedCount,
+        trusted_attempted: trustedAttempted,
+        trusted_correct: trustedCorrect,
+        trusted_accuracy: trustedAttempted
+          ? Math.round((10000 * trustedCorrect) / trustedAttempted) / 100
+          : 0,
       };
     }
 
@@ -381,12 +532,80 @@
       return { items, total: matching.length, page, limit };
     }
 
+    async relatedQuestions(questionId, limit = 5) {
+      await this.init();
+      const q = this.questionById.get(Number(questionId));
+      if (!q || !Array.isArray(q.related)) return [];
+
+      const safeLimit = Math.min(Math.max(Number(limit) || 5, 1), 10);
+      const result = [];
+      for (const entry of q.related.slice(0, safeLimit)) {
+        const [relId, similarity, relationType] = entry;
+        const target = this.questionById.get(Number(relId));
+        if (!target) continue;
+        const decorated = this._decorateQuestion(target);
+        decorated.similarity = similarity;
+        decorated.relation_type = relationType;
+        result.push(decorated);
+      }
+      return result;
+    }
+
+    async toggleFavorite(questionId) {
+      await this.init();
+      const qid = Number(questionId);
+      if (!this.questionById.has(qid)) throw new Error('Question was not found');
+      const key = String(qid);
+      let favorite;
+      if (this.state.favorites[key]) {
+        delete this.state.favorites[key];
+        favorite = false;
+      } else {
+        this.state.favorites[key] = nowStamp();
+        favorite = true;
+      }
+      await this._persist();
+      return { question_id: qid, favorite };
+    }
+
+    async favorites() {
+      await this.init();
+      return this.questions
+        .filter(q => Boolean(this.state.favorites[String(q.id)]))
+        .sort((a, b) => b.id - a.id)
+        .map(q => this._decorateQuestion(q));
+    }
+
+    async reviewQuestion(questionId, payload = {}) {
+      await this.init();
+      const qid = Number(questionId);
+      if (!this.questionById.has(qid)) throw new Error('Question was not found');
+
+      const status = String(payload.answer_status || '').trim().toLowerCase();
+      if (!['verified', 'needs_review', 'unverified'].includes(status)) {
+        throw new Error('answer_status must be verified, needs_review, or unverified');
+      }
+      const reviewer = String(payload.reviewer || 'local reviewer').trim().slice(0, 120);
+      const notes = String(payload.notes || '').trim().slice(0, 2000);
+      const stamp = nowStamp();
+
+      this.state.reviews[String(qid)] = {
+        answer_status: status,
+        reviewer,
+        notes,
+        reviewed_at: stamp,
+      };
+      await this._persist();
+      return { question_id: qid, answer_status: status, reviewer, reviewed_at: stamp };
+    }
+
     async practiceStart(payload = {}) {
       await this.init();
       const count = Math.min(Math.max(Number(payload.count || 10), 1), 10000);
       const mode = payload.mode || 'practice';
       const sortOrder = payload.sort_order === 'random' ? 'random' : 'descending';
       const base = this._filterQuestions(payload);
+      const getStatus = rec => this._effectiveAnswerStatus(rec);
 
       let records;
       if (sortOrder !== 'random') {
@@ -396,13 +615,13 @@
               return att && (att.status === 'incorrect' || att.status === 'uncertain');
             })
           : base;
-        records = orderSessionRecords(records, sortOrder).slice(0, count);
+        records = orderSessionRecords(records, sortOrder, getStatus).slice(0, count);
       } else if (mode === 'mistakes_exam') {
         const weak = base.filter(q => {
           const att = this._latestAttempt(q.id);
           return att && (att.status === 'incorrect' || att.status === 'uncertain');
         });
-        records = shuffleInPlace(weak.slice()).slice(0, count);
+        records = orderSessionRecords(weak, 'random', getStatus).slice(0, count);
       } else if (payload.include_mistakes) {
         const weakCount = Math.max(1, Math.round(count * 0.3));
         const weakPool = shuffleInPlace(base.filter(q => {
@@ -417,9 +636,9 @@
           const extra = shuffleInPlace(base.filter(q => !used.has(q.id)));
           selected.push(...extra.slice(0, count - selected.length));
         }
-        records = shuffleInPlace(selected);
+        records = orderSessionRecords(selected, 'random', getStatus);
       } else {
-        records = shuffleInPlace(base.slice()).slice(0, count);
+        records = orderSessionRecords(base, 'random', getStatus).slice(0, count);
       }
 
       const sessionId = generateUuid();
@@ -536,7 +755,9 @@
       if (session.completed_at) throw new Error('This practice session is already finished');
 
       const filters = session.filters || (session.filters = {});
-      const answers = filters.answers && typeof filters.answers === 'object' ? filters.answers : (filters.answers = {});
+      const answers = filters.answers && typeof filters.answers === 'object'
+        ? filters.answers
+        : (filters.answers = {});
       const incoming = payload.answers || {};
       for (const [k, v] of Object.entries(incoming)) {
         answers[String(k)] = String(v || '');
@@ -570,13 +791,17 @@
         const submitted = String(ans.answer || '').trim();
         const correct = String(q.correct_answer || '').trim();
         const objective = q.question_type === 'multiple_choice' || q.question_type === 'true_false';
-        const isCorrect = objective && submitted && correct
+        const answerVerified = this._effectiveAnswerStatus(q) === 'verified';
+        const isCorrect = answerVerified && objective && submitted && correct
           ? submitted.toLowerCase() === correct.toLowerCase()
           : null;
 
-        let status = ans.status || (isCorrect ? 'correct' : 'incorrect');
-        if (!objective || !submitted) status = 'uncertain';
-        if (!['correct', 'incorrect', 'uncertain'].includes(status)) status = 'uncertain';
+        let status;
+        if (!answerVerified || !objective || !submitted) {
+          status = 'uncertain';
+        } else {
+          status = isCorrect ? 'correct' : 'incorrect';
+        }
 
         this.state.latestAttempts[String(qid)] = {
           question_id: qid,
@@ -601,8 +826,9 @@
           submitted_answer: submitted,
           is_correct: isCorrect,
           status,
-          correct_answer: correct,
-          explanation: q.explanation,
+          answer_verified: answerVerified,
+          correct_answer: answerVerified ? correct : null,
+          explanation: answerVerified ? q.explanation : null,
         });
 
         if (status === 'incorrect' || status === 'uncertain') {
@@ -625,7 +851,9 @@
 
       if (session) {
         const filters = session.filters || (session.filters = {});
-        const savedAnswers = filters.answers && typeof filters.answers === 'object' ? filters.answers : (filters.answers = {});
+        const savedAnswers = filters.answers && typeof filters.answers === 'object'
+          ? filters.answers
+          : (filters.answers = {});
         for (const item of results) {
           savedAnswers[String(item.question_id)] = item.submitted_answer || '';
         }
@@ -800,7 +1028,7 @@
       await this.init();
       return JSON.stringify({
         app: 'StudyFlow',
-        version: 1,
+        version: 2,
         exported_at: nowStamp(),
         state: this.state,
       }, null, 2);
