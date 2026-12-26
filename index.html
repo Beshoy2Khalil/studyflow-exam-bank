@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  <!-- Primary SEO Meta Tags -->
+  <title>StudyFlow · Final Exam Prep &amp; 7,419+ Question Bank | Beshoy Khalil Hanna</title>
+  <meta name="title" content="StudyFlow · Final Exam Prep & 7,419+ Question Bank | Beshoy Khalil Hanna">
+  <meta name="description" content="StudyFlow is a free, offline-capable question bank and final-exam preparation web app (PWA) featuring 7,419 questions across Operating Systems, Web Programming (JavaScript, PHP & Laravel), Network Advanced, Cyber Information Security, and Sustainability for Entrepreneurship. Built by Beshoy Khalil Hanna (@beshoy2khalil).">
+  <meta name="keywords" content="StudyFlow, Question Bank, Exam Prep, Operating Systems, Web Programming, JavaScript, PHP, Laravel, Network Advanced, Cyber Information Security, Cybersecurity, Sustainability for Entrepreneurship, Beshoy Khalil Hanna, beshoy2khalil, Beshoy_Khalil_Cyber, Beshoy_Khalil_Hanna, Beshoy_Khalil_Hanna_Cyber">
+  <meta name="author" content="Beshoy Khalil Hanna (@beshoy2khalil)">
+  <meta name="robots" content="index, follow">
+  <meta name="language" content="English, Arabic">
+  <link rel="canonical" href="https://beshoy2khalil.github.io/studyflow-exam-bank/">
+
+  <!-- Open Graph / LinkedIn / Facebook -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://beshoy2khalil.github.io/studyflow-exam-bank/">
+  <meta property="og:title" content="StudyFlow · 7,419+ Question Bank & Smart Exam Trainer">
+  <meta property="og:description" content="Practice 7,419+ curated questions across OS, Web Programming (JS/PHP/Laravel), Advanced Networks, Cyber Security, and Sustainability — with smart keyword clues, spaced revision, and a 21-day adaptive planner.">
+  <meta property="og:site_name" content="StudyFlow by Beshoy Khalil Hanna">
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="StudyFlow · 7,419+ Question Bank & Smart Exam Trainer">
+  <meta name="twitter:description" content="Offline-ready exam prep app covering OS, Web Programming, Network Advanced, Cyber Information Security, and Sustainability. Built by Beshoy Khalil Hanna (@beshoy2khalil).">
+
+  <!-- Structured Data (JSON-LD) for Search Engines -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "StudyFlow",
+    "url": "https://beshoy2khalil.github.io/studyflow-exam-bank/",
+    "applicationCategory": "EducationalApplication",
+    "operatingSystem": "All",
+    "description": "Offline-capable final exam preparation web application with 7,419 questions across Operating Systems, Web Programming, Network Advanced, Cyber Information Security, and Sustainability for Entrepreneurship.",
+    "keywords": "StudyFlow, Cyber Information Security, Operating Systems, Web Programming, Network Advanced, Sustainability, Beshoy_Khalil_Cyber, Beshoy_Khalil_Hanna, Beshoy_Khalil_Hanna_Cyber",
+    "author": {
+      "@type": "Person",
+      "name": "Beshoy Khalil Hanna",
+      "alternateName": "beshoy2khalil",
+      "url": "https://github.com/Beshoy2Khalil",
+      "sameAs": [
+        "https://www.linkedin.com/in/beshoykhalil/",
+        "https://github.com/Beshoy2Khalil",
+        "https://dev.to/beshoy2khalil"
+      ]
+    }
+  }
+  </script>
+
+  <!-- PWA & Theme -->
+  <meta name="theme-color" content="#111622">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+  <!-- Desktop Sidebar Navigation -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">S</span>
+      <span>StudyFlow</span>
+    </div>
+    <p class="eyebrow">FINAL EXAM PREP</p>
+
+    <nav id="navigation" aria-label="Main navigation">
+      <button class="nav active" data-page="dashboard">
+        <span class="nav-icon">◫</span>
+        <span>Overview</span>
+      </button>
+      <button class="nav" data-page="subjects">
+        <span class="nav-icon">▤</span>
+        <span>My Subjects</span>
+      </button>
+      <button class="nav" data-page="questions">
+        <span class="nav-icon">☰</span>
+        <span>Question Banks</span>
+      </button>
+      <button class="nav" data-page="practice">
+        <span class="nav-icon">✎</span>
+        <span>Practice Exam</span>
+      </button>
+      <button class="nav" data-page="revision">
+        <span class="nav-icon">↻</span>
+        <span>Mistakes &amp; Revision</span>
+      </button>
+      <button class="nav" data-page="planner">
+        <span class="nav-icon">▦</span>
+        <span>Study Planner</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div><span class="dot"></span> Offline-ready · Browser DB</div>
+      <div class="sidebar-author">
+        Built by <a href="https://www.linkedin.com/in/beshoykhalil/" target="_blank" rel="noopener noreferrer">Beshoy Khalil Hanna</a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <main>
+    <div class="mobile-brand">
+      <span class="brand-mark">S</span>
+      <span>StudyFlow</span>
+    </div>
+
+    <header>
+      <div>
+        <p class="eyebrow" id="crumb">YOUR PREPARATION</p>
+        <h1 id="page-title">Keep your study moving.</h1>
+      </div>
+      <div class="header-actions">
+        <button class="ghost" id="backup">Backup / Restore</button>
+        <button class="ghost" id="set-exam">Set exam date</button>
+      </div>
+    </header>
+
+    <section id="app" aria-live="polite">
+      <div class="loading">Loading 7,419 study questions…</div>
+    </section>
+
+    <footer class="app-footer">
+      <div class="footer-brand">
+        <strong>StudyFlow</strong> · Created by
+        <a href="https://www.linkedin.com/in/beshoykhalil/" target="_blank" rel="noopener noreferrer">Beshoy Khalil Hanna</a>
+        <span class="muted">(@beshoy2khalil)</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://www.linkedin.com/in/beshoykhalil/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a href="https://github.com/Beshoy2Khalil" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://dev.to/beshoy2khalil" target="_blank" rel="noopener noreferrer">Dev.to</a>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" id="mobile-navigation" aria-label="Mobile navigation">
+    <button class="nav active" data-page="dashboard">
+      <span class="nav-icon">◫</span>
+      <span>Overview</span>
+    </button>
+    <button class="nav" data-page="subjects">
+      <span class="nav-icon">▤</span>
+      <span>Subjects</span>
+    </button>
+    <button class="nav" data-page="questions">
+      <span class="nav-icon">☰</span>
+      <span>Banks</span>
+    </button>
+    <button class="nav" data-page="practice">
+      <span class="nav-icon">✎</span>
+      <span>Practice</span>
+    </button>
+    <button class="nav" data-page="revision">
+      <span class="nav-icon">↻</span>
+      <span>Revision</span>
+    </button>
+    <button class="nav" data-page="planner">
+      <span class="nav-icon">▦</span>
+      <span>Planner</span>
+    </button>
+  </nav>
+
+  <!-- Modal & Toast Containers -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Application Scripts -->
+  <script src="./data/question-bank.js"></script>
+  <script src="./assets/engine.js"></script>
+  <script src="./assets/app.js"></script>
+</body>
+</html>
